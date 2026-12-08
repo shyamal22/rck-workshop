@@ -9,7 +9,7 @@
    ===================================================================== */
 'use strict';
 
-const VERSION = '2.17.0';
+const VERSION = '2.18.0';
 
 /* A newer version has downloaded but can't take over until every tab of the
    old one is gone. Rather than leave someone tapping a feature that isn't
@@ -566,7 +566,9 @@ function slimCopy() {
     diary_entries: DB.diary_entries.map(e => Array.isArray(e.files) && e.files.some(f => inlineUrl(f.url))
       ? Object.assign({}, e, { files: e.files.map(slimFile) }) : e),
     project_docs: DB.project_docs.map(d => inlineUrl(d.file_url) ? Object.assign({}, d, { file_url: '', offloaded: true }) : d),
-    crew_people: DB.crew_people.map(r => inlineUrl(r.photo_url) ? Object.assign({}, r, { photo_url: '', offloaded: true }) : r)
+    crew_people: DB.crew_people.map(r => inlineUrl(r.photo_url) ? Object.assign({}, r, { photo_url: '', offloaded: true }) : r),
+    forward_works: DB.forward_works.map(r => Array.isArray(r.docs) && r.docs.some(f => inlineUrl(f.url))
+      ? Object.assign({}, r, { docs: r.docs.map(slimFile) }) : r)
   });
 }
 
@@ -838,6 +840,21 @@ async function healPhotos() {
       budget--;
       const up = await sendInline({ url: d.file_url, name: d.file_name, type: d.file_type });
       if (up) await Store.patch('project_docs', d.id, { file_url: up.url, file_size: up.size });
+    }
+    for (const r of DB.forward_works) {
+      if (budget <= 0) return;
+      const docs = Array.isArray(r.docs) ? r.docs : [];
+      if (!docs.some(f => inlineUrl(f.url))) continue;
+      const next = [];
+      let changed = false;
+      for (const f of docs) {
+        if (!inlineUrl(f.url) || budget <= 0) { next.push(f); continue; }
+        budget--;
+        const up = await sendInline(f);
+        if (up) { next.push(Object.assign({}, f, { url: up.url, size: up.size })); changed = true; }
+        else next.push(f);
+      }
+      if (changed) await Store.patch('forward_works', r.id, { docs: next });
     }
     for (const r of DB.crew_people) {
       if (budget <= 0) return;
@@ -3150,13 +3167,14 @@ function renderJobEdit(view) {
         if (from && from.contract_value != null) data.contract_value = from.contract_value;
         const saved = await createJob(data);
         // Made from a forward works line: the line now points at its job, and
-        // the scope document that made the line "scoped" goes on the job.
+        // every document on the line goes on the job, each under its kind.
         if (from && from.forward_id && DB.forward_works.some(r => r.id === from.forward_id)) {
           await Store.patch('forward_works', from.forward_id, { project_id: saved.id, updated_at: new Date().toISOString(), updated_by: whoami() });
-          if (from.scope_url) {
-            await Store.insert('project_docs', { id: uid(), project_id: saved.id, kind: 'scope', title: 'Scope',
-              audience: 'all', file_name: from.scope_name || 'scope', file_url: from.scope_url, file_type: from.scope_type || '',
-              file_size: 0, notes: 'From the forward works outline', uploaded_by: whoami(), uploaded_at: new Date().toISOString() });
+          for (const d of (from.docs || [])) {
+            if (!d || !d.url) continue;
+            await Store.insert('project_docs', { id: uid(), project_id: saved.id, kind: d.kind || 'other', title: docKindLabel(d.kind),
+              audience: 'all', file_name: d.name || 'document', file_url: d.url, file_type: d.type || '',
+              file_size: d.size || 0, notes: 'From the forward works outline', uploaded_by: whoami(), uploaded_at: new Date().toISOString() });
           }
         }
         jobPrefill = null;
@@ -3345,7 +3363,7 @@ function wireCosts(view, p) {
    ================================================================ */
 const fwView = { month: null, view: 'calendar', day: null, open: null, sheet: null, addDate: null };
 let jobPrefill = null;   // what the new-job form opens with, when a line is turned into a job
-let scopeDraft = null;   // the scope document picked in the open form, until it is saved
+let docsDraft = null;    // the documents on the open form, until it is saved (null = as the line has them)
 
 function fwThisMonth() { return today().slice(0, 7); }
 function fwMonth() { return fwView.month || fwThisMonth(); }
@@ -3365,9 +3383,22 @@ function fwDays(r) { return Math.max(1, Math.min(31, Number(r.days) || 1)); }
 function fwLast(r) { return r.work_date ? dayShift(r.work_date, fwDays(r) - 1) : null; }
 /** Does the line's spell on site cover this day? */
 function fwCovers(r, day) { return !!r.work_date && r.work_date <= day && day <= fwLast(r); }
-/** Scoped is the office's say-so: the switch on the line. Attaching the
-    scope document switches it on too, since nobody attaches one otherwise. */
-function fwScoped(r) { return !!(r && (r.scoped || r.scope_url)); }
+/** Scoped is the office's say-so: the switch on the line, nothing else.
+    A line can carry a quote, plans and job details and still be unscoped. */
+function fwScoped(r) { return !!(r && r.scoped); }
+/** The documents on a line. Lines from before the list carry one scope
+    document in three columns; it reads as the first entry of the list. */
+function fwDocs(r) {
+  if (!r) return [];
+  if (Array.isArray(r.docs) && r.docs.length) return r.docs.filter(d => d && d.url);
+  return r.scope_url ? [{ kind: 'scope', url: r.scope_url, name: r.scope_name || 'scope', type: r.scope_type || '' }] : [];
+}
+/** One document of a line, as a link with its kind in front. */
+function fwDocLink(d) {
+  return `<a class="fw-doc" href="${esc(d.url)}" target="_blank" rel="noopener"><em>${esc(docKindLabel(d.kind))}</em><span>${esc(d.name || 'document')}</span></a>`;
+}
+/** The kinds a line's document can be, scope first. */
+const FW_DOC_KINDS = [DOC_KINDS.find(k => k.key === 'scope')].concat(DOC_KINDS.filter(k => k.key !== 'scope'));
 
 /** The lines in a month, by day then by crew order. */
 function fwRows(month) {
@@ -3591,7 +3622,7 @@ function renderForward(view) {
   const back = $('#mThis', view);
   if (back) back.onclick = () => goMonth(null);
   $$('.seg a', view).forEach(a => a.onclick = e => { e.preventDefault(); fwView.view = a.dataset.view; render(); });
-  const openSheet = sheet => { fwView.sheet = sheet; scopeDraft = null; render(); };
+  const openSheet = sheet => { fwView.sheet = sheet; docsDraft = null; render(); };
   $('#fwAdd', view).onclick = () => { fwView.addDate = null; openSheet({ mode: 'add' }); };
   $$('.fw-add', view).forEach(b => b.onclick = () => { fwView.addDate = b.dataset.day; openSheet({ mode: 'add' }); });
   $$('.fw-row, .fw-ent', view).forEach(b => b.onclick = () => openSheet({ id: b.dataset.id, mode: 'info' }));
@@ -3628,9 +3659,7 @@ function fwSheet(month) {
         <dt>Crew</dt><dd>${crewDot(c.key)} ${esc(c.label)}</dd>
         <dt>Scoped</dt><dd class="sh-switch"><label class="switch"><input type="checkbox" id="shScoped" ${fwScoped(r) ? 'checked' : ''}><i></i></label>
           ${fwScoped(r) ? '<span class="okx">Yes</span>' : '<span class="warnx">No</span>'}</dd>
-        <dt>Document</dt><dd>${r.scope_url
-          ? `<a href="${esc(r.scope_url)}" target="_blank" rel="noopener">${esc(r.scope_name || 'Scope document')}</a>`
-          : '<span class="muted">none attached yet</span>'}</dd>
+        <dt>Documents</dt><dd class="sh-docs">${fwDocs(r).length ? fwDocs(r).map(fwDocLink).join('') : '<span class="muted">none yet</span>'}</dd>
         ${job ? `<dt>Job</dt><dd><a href="#/job/${job.id}">${esc(jobNo(job))} — ${esc(job.name)}</a></dd>` : ''}
         ${r.notes ? `<dt>Note</dt><dd>${esc(r.notes)}</dd>` : ''}
       </dl>
@@ -3656,7 +3685,7 @@ function fwForm(r, month) {
   const clients = Array.from(new Set(DB.projects.map(p => (p.client || '').trim())
     .concat(DB.forward_works.map(x => (x.client || '').trim())).filter(Boolean))).sort();
   const day = r.work_date || (r.id ? '' : fwDefaultDay(month));
-  const scope = scopeDraft !== null ? scopeDraft : (r.scope_url ? { url: r.scope_url, name: r.scope_name, type: r.scope_type } : null);
+  const docs = docsDraft !== null ? docsDraft : fwDocs(r);
   return `
     <div class="fw-form">
       <label class="field"><span>Client</span>
@@ -3685,17 +3714,17 @@ function fwForm(r, month) {
       <label class="field"><span>Invoice value</span>
         <input type="number" id="fwValue" inputmode="decimal" step="any" min="0" value="${r.invoice_value == null ? '' : esc(String(r.invoice_value))}" placeholder="0"></label>
 
-      <div class="switchrow${(r.scoped || scope) ? ' on' : ' warn'}">
-        <div><b>Scoped</b><span>${(r.scoped || scope) ? 'Yes' : 'No'}</span></div>
-        <label class="switch"><input type="checkbox" id="fwScoped" ${(r.scoped || scope) ? 'checked' : ''}><i></i></label>
+      <div class="switchrow${r.scoped ? ' on' : ' warn'}">
+        <div><b>Scoped</b><span>${r.scoped ? 'Yes' : 'No'}</span></div>
+        <label class="switch"><input type="checkbox" id="fwScoped" ${r.scoped ? 'checked' : ''}><i></i></label>
       </div>
-      <div class="docrow">
-        <div><b>Scope document</b><span id="fwScopeName">${scope
-          ? `<a href="${esc(scope.url)}" target="_blank" rel="noopener">${esc(scope.name || 'scope document')}</a>`
-          : 'None attached yet'}</span></div>
-        <button class="btn sm" id="fwScopeBtn">${scope ? 'Replace' : 'Attach'}</button>
-        ${scope ? '<button class="btn sm" id="fwScopeOff">Remove</button>' : ''}
-        <input type="file" id="fwScopeFile" accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx" hidden>
+      <div class="fw-docs" id="fwDocs">${fwDocRows(docs)}</div>
+      <div class="docrow add">
+        <select id="fwDocKind" aria-label="Kind of document">
+          ${FW_DOC_KINDS.map(k => `<option value="${k.key}">${esc(k.label)}</option>`).join('')}
+        </select>
+        <button class="btn sm" id="fwDocBtn">${icon('plus')}Add a document</button>
+        <input type="file" id="fwDocFile" accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx" multiple hidden>
       </div>
 
       <div class="btn-row">
@@ -3711,14 +3740,26 @@ function fwForm(r, month) {
     </div>`;
 }
 
+/** The documents on the open form: each with its kind to change and a way off. */
+function fwDocRows(docs) {
+  return docs.map((d, i) => `
+    <div class="docrow doc">
+      <select data-dock="${i}" aria-label="Kind of document">
+        ${FW_DOC_KINDS.map(k => `<option value="${k.key}" ${(d.kind || 'other') === k.key ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}
+      </select>
+      <a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.name || 'document')}</a>
+      <button class="btn sm" data-docoff="${i}" title="Remove">✕</button>
+    </div>`).join('');
+}
+
 function wireFwSheet(view, month) {
   const sh = fwView.sheet;
   const r = sh.id ? DB.forward_works.find(x => x.id === sh.id) : null;
-  const close = () => { fwView.sheet = null; fwView.addDate = null; scopeDraft = null; render(); };
+  const close = () => { fwView.sheet = null; fwView.addDate = null; docsDraft = null; render(); };
   const scrim = $('#shScrim', view); if (scrim) scrim.onclick = close;
   const x = $('#shClose', view); if (x) x.onclick = close;
   if (sh.mode === 'info') {
-    $('#shEdit', view).onclick = () => { fwView.sheet = { id: r.id, mode: 'edit' }; scopeDraft = null; render(); };
+    $('#shEdit', view).onclick = () => { fwView.sheet = { id: r.id, mode: 'edit' }; docsDraft = null; render(); };
     // Flick it here and it is saved: the quick way through a month of lines.
     $('#shScoped', view).onchange = async function () {
       await Store.patch('forward_works', r.id, { scoped: this.checked, updated_at: new Date().toISOString(), updated_by: whoami() });
@@ -3742,7 +3783,7 @@ function fwMakeJob(r) {
     contract_value: r.invoice_value,     // what it is worth: an office figure, never on a site phone
     start_date: r.work_date || r.month,
     end_date: r.work_date ? fwLast(r) : null,
-    scope_url: r.scope_url || '', scope_name: r.scope_name || '', scope_type: r.scope_type || ''
+    docs: fwDocs(r)
   };
   if (!crewOf(r)) delete jobPrefill.crew;
   fwView.sheet = null;
@@ -3752,7 +3793,7 @@ function fwMakeJob(r) {
 function wireFwForm(view, editing, month, close) {
   const read = () => {
     const day = $('#fwDate', view).value;
-    const scope = scopeDraft !== null ? scopeDraft : (editing && editing.scope_url ? { url: editing.scope_url, name: editing.scope_name, type: editing.scope_type } : null);
+    const docs = docsDraft !== null ? docsDraft : fwDocs(editing);
     return {
       client: $('#fwClient', view).value.trim(),
       site: $('#fwSite', view).value.trim(),
@@ -3762,10 +3803,9 @@ function wireFwForm(view, editing, month, close) {
       work_date: day || null,
       days: Math.max(1, Math.min(31, Math.round(Number($('#fwNDays', view).value) || 1))),
       month: (day ? day.slice(0, 7) : month) + '-01',
-      scoped: $('#fwScoped', view).checked || !!scope,
-      scope_url: scope ? scope.url : '',
-      scope_name: scope ? (scope.name || '') : '',
-      scope_type: scope ? (scope.type || '') : '',
+      scoped: $('#fwScoped', view).checked,
+      docs: docs,
+      scope_url: '', scope_name: '', scope_type: '',   // the old single slot; the list carries it now
       updated_at: new Date().toISOString(),
       updated_by: whoami()
     };
@@ -3782,37 +3822,42 @@ function wireFwForm(view, editing, month, close) {
   const shiftSel = $('#fwShift', view);
   shiftSel.onchange = () => shiftSel.classList.toggle('nightx', shiftSel.value === 'night');
 
-  // Scoped is the switch. The document is its own thing beside it; attaching
-  // one switches it on, because nobody attaches a scope to an unscoped job.
-  const sw = $('#fwScoped', view), file = $('#fwScopeFile', view);
-  const paintSwitch = () => {
+  // Scoped is the switch and only the switch. Documents are their own list:
+  // a quote, the plans, the job details, a scope — any number, any kind —
+  // and none of them changes the switch.
+  const sw = $('#fwScoped', view), file = $('#fwDocFile', view);
+  sw.onchange = () => {
     const row = sw.closest('.switchrow');
     row.classList.toggle('on', sw.checked); row.classList.toggle('warn', !sw.checked);
     $('span', row).textContent = sw.checked ? 'Yes' : 'No';
   };
-  sw.onchange = paintSwitch;
-  const paintDoc = () => {
-    const cur = scopeDraft !== null ? scopeDraft : (editing && editing.scope_url ? { url: editing.scope_url, name: editing.scope_name } : null);
-    $('#fwScopeName', view).innerHTML = cur
-      ? `<a href="${esc(cur.url)}" target="_blank" rel="noopener">${esc(cur.name || 'scope document')}</a>`
-      : 'None attached yet';
-    $('#fwScopeBtn', view).textContent = cur ? 'Replace' : 'Attach';
-    const off = $('#fwScopeOff', view); if (off) off.hidden = !cur;
+  const docsNow = () => (docsDraft !== null ? docsDraft : fwDocs(editing)).slice();
+  const paintDocs = () => {
+    $('#fwDocs', view).innerHTML = fwDocRows(docsNow());
+    $$('[data-dock]', view).forEach(sel => sel.onchange = () => {
+      const d = docsNow(); d[Number(sel.dataset.dock)] = Object.assign({}, d[Number(sel.dataset.dock)], { kind: sel.value }); docsDraft = d;
+    });
+    $$('[data-docoff]', view).forEach(b => b.onclick = () => {
+      const d = docsNow(); d.splice(Number(b.dataset.docoff), 1); docsDraft = d; paintDocs();
+    });
   };
-  $('#fwScopeBtn', view).onclick = () => file.click();
-  const off = $('#fwScopeOff', view);
-  if (off) off.onclick = () => { scopeDraft = false; paintDoc(); };
+  paintDocs();
+  $('#fwDocBtn', view).onclick = () => file.click();
   file.onchange = async () => {
-    const f = (file.files || [])[0]; file.value = '';
-    if (!f) return;
-    toast('Sending the scope document…');
-    try {
-      const up = await Store.upload(f);
-      scopeDraft = { url: up.url, name: up.name, type: up.type };
-      sw.checked = true; paintSwitch();
-      toast(up.local ? 'Kept on this phone until there is signal' : 'Scope document attached');
-    } catch (e) { toast('Could not take the document: ' + e.message); }
-    paintDoc();
+    const picked = Array.from(file.files || []); file.value = '';
+    if (!picked.length) return;
+    const kind = $('#fwDocKind', view).value;
+    toast(picked.length === 1 ? 'Sending the document…' : `Sending ${picked.length} documents…`);
+    let local = false;
+    for (const f of picked) {
+      try {
+        const up = await Store.upload(f);
+        local = local || !!up.local;
+        docsDraft = docsNow().concat([{ kind, url: up.url, name: up.name, type: up.type, size: up.size }]);
+      } catch (e) { toast('Could not take ' + (f.name || 'the document') + ': ' + e.message); }
+    }
+    toast(local ? 'Kept on this phone until there is signal' : (picked.length === 1 ? 'Document added' : 'Documents added'));
+    paintDocs();
   };
 
   $('#fwSave', view).onclick = async function () {
@@ -3914,11 +3959,12 @@ function printForwardMonth(month) {
 }
 
 function exportForwardCsv(month) {
-  const rows = [['Month', 'Day', 'Days on site', 'Crew', 'Client', 'Site location', 'Shift', 'Invoice value', 'Scoped', 'Notes', 'Job']];
+  const rows = [['Month', 'Day', 'Days on site', 'Crew', 'Client', 'Site location', 'Shift', 'Invoice value', 'Scoped', 'Documents', 'Notes', 'Job']];
   fwRows(month).forEach(r => {
     const job = r.project_id ? jobById(r.project_id) : null;
     rows.push([fwLabel(month), r.work_date || '', fwDays(r), crewDef(crewOf(r)).label, r.client || '', r.site || '', fwShiftLabel(r.shift),
-      r.invoice_value == null ? '' : Math.round(Number(r.invoice_value) * 100) / 100, fwScoped(r) ? 'Yes' : 'No', r.notes || '', job ? jobNo(job) : '']);
+      r.invoice_value == null ? '' : Math.round(Number(r.invoice_value) * 100) / 100, fwScoped(r) ? 'Yes' : 'No',
+      fwDocs(r).map(d => `${docKindLabel(d.kind)}: ${d.name || 'document'}`).join('; '), r.notes || '', job ? jobNo(job) : '']);
   });
   rows.push([]);
   rows.push(['TOTAL', '', '', '', '', '', '', Math.round(fwTotal(fwRows(month)) * 100) / 100, '', '', '']);

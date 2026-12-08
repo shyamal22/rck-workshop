@@ -1721,5 +1721,17 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); }
 .docrow b { display: block; font-size: 14px; }
 .docrow span { display: block; font-size: 12.5px; color: var(--ink-2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
 .docrow a { color: inherit; }
+/* the documents on a forward works line: kind, name, a way off */
+.fw-docs:empty { display: none; }
+.fw-docs .docrow.doc { margin: 0 0 6px; padding: 6px 6px 6px 8px; flex-wrap: nowrap; }
+.docrow.doc select, .docrow.add select { flex: 0 0 auto; width: auto; max-width: 46%; padding: 6px 28px 6px 10px; font-size: 13px; margin: 0; }
+.docrow.doc a { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.docrow.doc .btn.sm { flex: 0 0 auto; padding: 4px 10px; }
+.docrow.add { margin: 0 0 14px; }
+.docrow.add .btn { flex: 1 1 auto; }
+.sh-docs { display: flex; flex-direction: column; gap: 4px; }
+.fw-doc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.fw-doc span { text-decoration: underline; }
+.fw-doc em { font-style: normal; color: var(--ink-3); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; margin-right: 6px; }
 .bsheet .fw-form h2 { margin-top: 0; padding-right: 36px; }
 body.has-sheet { overflow: hidden; }
