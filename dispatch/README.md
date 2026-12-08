@@ -80,17 +80,16 @@ diary entry makes it *on site*; the supervisor taps **Project completed** and it
 **For the director**
 - Everything above, on the same phone — a director can plan a job in the morning and keep
   its diary on site in the afternoon.
-- **The look.** Warm charcoal lit from the top-left, the yellow off the RCK mark as the one
-  colour you can act on, Instrument Sans for what you read in passing and Instrument Serif for
-  the few things that should feel set — the day, the big figures, a job's name, a month.
-  Status keeps its own quiet colours: mint on site, slate-blue planned, coral for issues and
-  night shifts, pink for a line not yet scoped. Paper keeps its own palette.
-- **The app opens on the day.** Under the RCK logo and your name: four figures (on site,
-  planned, issues today, and not-yet-scoped for the office), then the jobs **on site now** and
-  **coming up** this week, each a tap away, then the way in to Jobs, Crew & supervisors and
-  Forward works. Forward works appears on Office and Director devices. The same three sit in
-  the bar at the foot of every screen with the New job button (Today on site is still in the
-  ⋮ menu). A **house button** sits at the top of every other screen and goes straight back —
+- **The look.** Paper: white cards on a warm light ground, one sans (Instrument Sans) for
+  everything, the RCK green as the one colour you can act on, and no headings or helper lines
+  that aren't content — the screen is the jobs, the figures and the buttons. Status keeps its
+  own quiet colours: green on site, blue planned, red for issues and night shifts, pink for a
+  line not yet scoped. Paper keeps its own palette.
+- **The app opens on the day.** Under the RCK logo: the date, four figures (on site,
+  planned, issues today, and not-yet-scoped for the office), then the jobs on site now and
+  coming up this week, each a tap away. Jobs, Crew and Forward works sit in the bar at the
+  foot of every screen with the New job button; Forward works appears on Office and Director
+  devices (Today on site is still in the ⋮ menu). A **house button** sits at the top of every other screen and goes straight back —
   the back arrow retraces your steps, the house skips them.
 - **A job card reads its dates as a line**: the first day on the left, the last on the right,
   a dot where today is, and under it how far along the job is — *day 3 on site*, *tomorrow*,
@@ -350,6 +349,6 @@ Workshop in the same repository and GitHub Pages serves it from
 | `config.js` | Your Supabase URL and key |
 | `supabase-schema.sql` | Run once in Supabase to create the database |
 | `sw.js` | Offline caching |
-| `fonts/` | Instrument Sans and Instrument Serif (SIL Open Font License), served with the app so they work offline |
+| `fonts/` | Instrument Sans (SIL Open Font License), served with the app so it works offline |
 | `tests/smoke.mjs` | A walk through the app in headless Chromium against a mock Supabase: `node dispatch/tests/smoke.mjs` (needs Playwright) |
 | `check.mjs` | `node dispatch/check.mjs` — fails if any class the app writes has no rule in `app.css` |
