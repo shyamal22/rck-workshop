@@ -9,7 +9,7 @@
    ===================================================================== */
 'use strict';
 
-const VERSION = '2.16.0';
+const VERSION = '2.17.0';
 
 /* A newer version has downloaded but can't take over until every tab of the
    old one is gone. Rather than leave someone tapping a feature that isn't
@@ -1639,34 +1639,18 @@ function renderHome(view) {
       <img class="logo" src="logo.png?v=${VERSION}" alt="RCK Group">
       ${S.name ? `<a class="me" href="#/setup" aria-label="Settings">${faceMark(S.name, 'big')}</a>` : ''}
     </div>
-    <div class="home-day">
-      <span>${S.name ? `Kia ora, ${esc(S.name.split(' ')[0])}` : 'RCK Dispatch'}</span>
-      <b>${esc(DAYS[new Date().getDay()])}<br>${new Date().getDate()} ${esc(MONTHS_LONG[new Date().getMonth()])}</b>
-    </div>
+    <div class="home-day"><b>${esc(fmtDayDate(today()))}</b></div>
 
     <div class="stat home">
-      <a href="#/jobs" class="lead status-green"><span class="k">Right now</span><span class="n">${onSite.length}</span><span class="l">${onSite.length === 1 ? 'job on site' : 'jobs on site'}</span></a>
+      <a href="#/jobs" class="status-green"><span class="n">${onSite.length}</span><span class="l">On site</span></a>
       <a href="#/jobs" class="status-blue"><span class="n">${jobs.filter(p => p.status === 'planned').length}</span><span class="l">Planned</span></a>
       <a href="#/crew" class="${issues ? 'status-red' : ''}"><span class="n">${issues}</span><span class="l">Issues today</span></a>
       ${fw ? `<a href="#/forward" class="${fw.unscoped ? 'warn' : ''}"><span class="n">${fw.unscoped}</span><span class="l">Not scoped</span></a>` : `<a href="#/crew"><span class="n">${feed.length}</span><span class="l">Logged today</span></a>`}
     </div>
 
-    ${onSite.length ? `
-      <div class="section-title">On site now<a class="more" href="#/jobs">All jobs</a></div>
-      ${onSite.slice(0, 4).map(row).join('')}` : `
-      <div class="section-title">On site now</div>
-      <div class="card quiet">Nothing on site right now.</div>`}
-
-    ${soon.length ? `
-      <div class="section-title">Coming up<a class="more" href="#/jobs">All jobs</a></div>
-      ${soon.slice(0, 3).map(row).join('')}` : ''}
-
-    <div class="section-title">Go to</div>
-    <div class="navlist">
-      <a href="#/jobs"><span class="ic">${icon('book')}</span><span class="t"><b>Jobs</b></span>${icon('chevR')}</a>
-      <a href="#/crew"><span class="ic">${icon('people')}</span><span class="t"><b>Crew &amp; supervisors</b></span>${icon('chevR')}</a>
-      ${fw ? `<a href="#/forward"><span class="ic plan">${icon('calendar')}</span><span class="t"><b>Forward works</b></span>${icon('chevR')}</a>` : ''}
-    </div>`;
+    ${onSite.slice(0, 6).map(row).join('')}
+    ${soon.slice(0, 4).map((p, i) => row(p, i + onSite.length)).join('')}
+    ${!onSite.length && !soon.length ? '<div class="card quiet">Nothing on site and nothing starting this week.</div>' : ''}`;
 
   $$('.job-row', view).forEach(b => b.onclick = () => go('#/job/' + b.dataset.id));
 }
@@ -2147,7 +2131,7 @@ function renderCrew(view) {
     ${isDirector() ? `<a class="btn wide mb" href="#/faces">${icon('camera')}Crew photos</a>` : ''}
 
     ${people.length ? `
-      <div class="section-title">Out ${isToday ? 'today' : 'that day'}</div>
+
       <div class="faces">
         ${people.map((p, i) => `
           <button class="face" data-who="${esc(encodeURIComponent(p.key))}" style="--i:${i}">
@@ -2462,11 +2446,6 @@ function renderJob(view) {
 
     <div class="card">
       <table class="data">
-        <tr><th>Status</th><td>${statusLabel(p.status)}</td></tr>
-        <tr><th>Crew</th><td>${crewDot(crewOf(p))} ${esc(crewLabel(crewOf(p)))}</td></tr>
-        <tr><th>Type of work</th><td>${esc(typeLabel(typeOf(p)))}</td></tr>
-        <tr><th>Client</th><td>${esc(p.client || '—')}</td></tr>
-        <tr><th>Site</th><td>${esc(p.site || '—')}</td></tr>
         ${p.contact ? `<tr><th>Contact</th><td>${esc(p.contact)}</td></tr>` : ''}
         <tr><th>Supervisor</th><td>${p.supervisor ? esc(p.supervisor) : '<span class="muted">not assigned</span>'}</td></tr>
         <tr><th>Planned dates</th><td>${p.start_date
@@ -2492,7 +2471,6 @@ function renderJob(view) {
       <div class="banner info">This job is finished. The diary and documents stay exactly as they are.
       ${isOffice() ? ' Reopen it below if it was closed by mistake.' : ''}</div>` : ''}
 
-    <div class="section-title">Reports</div>
     <div class="card">
       <div class="btn-row">
         <button class="btn" id="fullReport">${icon('printer')}Full job report</button>
@@ -2501,7 +2479,6 @@ function renderJob(view) {
     </div>
 
     ${isOffice() ? `
-      <div class="section-title">Office</div>
       <div class="card">
         <div class="btn-row">
           <a class="btn sm" href="#/edit/${p.id}">Edit job details</a>
@@ -2920,7 +2897,6 @@ function renderEntry(view) {
     </div>
 
     <div class="card">
-      <h2>Photos</h2>
       <input type="file" id="photos" accept="image/*" multiple hidden>
       <button class="btn wide" id="addPhoto" type="button">${icon('camera')}Add photos</button>
       <div class="thumbs" id="thumbs"></div>
@@ -3081,7 +3057,6 @@ function renderJobEdit(view) {
     </div>
 
     <div class="card">
-      <h2>When and who</h2>
       <div class="row">
         <label class="field grow"><span>First day on site</span>
           <input type="date" id="start" value="${esc(p.start_date || '')}"></label>
@@ -3684,7 +3659,6 @@ function fwForm(r, month) {
   const scope = scopeDraft !== null ? scopeDraft : (r.scope_url ? { url: r.scope_url, name: r.scope_name, type: r.scope_type } : null);
   return `
     <div class="fw-form">
-      <h2>${r.id ? 'This line' : 'Add work'}</h2>
       <label class="field"><span>Client</span>
         <input type="text" id="fwClient" value="${esc(r.client || '')}" placeholder="e.g. Auckland Transport" list="fwClients">
         <datalist id="fwClients">${clients.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist></label>
@@ -4741,7 +4715,6 @@ function renderKiosk(view) {
 function renderSetup(view) {
   view.innerHTML = `
     <div class="card">
-      <h2>You</h2>
       <label class="field"><span>Your name</span>
         <input type="text" id="sName" value="${esc(S.name)}" placeholder="e.g. Dave T"></label>
       <label class="field"><span>This device is used by</span>
@@ -4752,7 +4725,6 @@ function renderSetup(view) {
     </div>
 
     <div class="card">
-      <h2>Your photo</h2>
       ${peopleTableMissing ? `<div class="banner">The database has not got the
         <code>crew_people</code> table yet, so a photo could not be saved for everyone.
         Run the current <code>supabase-schema.sql</code> in Supabase → SQL Editor first —
@@ -4761,7 +4733,6 @@ function renderSetup(view) {
         ${faceMark(S.name, 'huge')}
         <div class="grow">
           <div class="small"><strong>${esc(S.name || 'Nobody yet')}</strong></div>
-          <div class="tiny muted">${personPhoto(S.name) ? 'A photo is set.' : 'No photo yet — initials are used.'}</div>
         </div>
       </div>
       <input type="file" id="myPhotoFile" accept="image/*" hidden>
@@ -4772,7 +4743,6 @@ function renderSetup(view) {
     </div>
 
     <div class="card">
-      <h2>Shared data</h2>
       <label class="field"><span>Project URL</span>
         <input type="text" id="sUrl" value="${esc(S.supabaseUrl)}" placeholder="https://xxxx.supabase.co" autocapitalize="off" spellcheck="false"></label>
       <label class="field"><span>Anon public key</span>
