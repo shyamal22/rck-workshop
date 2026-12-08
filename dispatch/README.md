@@ -112,13 +112,18 @@ diary entry makes it *on site*; the supervisor taps **Project completed** and it
   crew, whether it is scoped, and its job if it has one, with **Edit** and **Make a job**.
   Edit is where it is changed, removed, or **copied to next week** or **next month**.
 - **Night shifts read in red** — on the day, in the crew list, in the sheet and on paper.
-- **Scoped is a switch.** Flick it in the sheet and it is saved; it is also on the edit form.
-  Until a line is scoped it is **pink** wherever it appears and says *not scoped*, the day on
-  the calendar carries a pink ring, and the month's figures count the unscoped lines. The
-  **scope document** is attached beside the switch (attaching one switches it on); when a job
-  is made from the line, that document goes onto the job as its Scope document.
+- **Scoped is a switch, and only the switch.** Flick it in the sheet and it is saved; it is
+  also on the edit form. Until a line is scoped it is **pink** wherever it appears and says
+  *not scoped*, the day on the calendar carries a pink ring, and the month's figures count the
+  unscoped lines.
+- **Any documents on a line.** Below the switch the edit form lists the line's documents, each
+  with its kind (Scope, Job card, Quote / pricing, Drawing / plan, Traffic management plan and
+  the rest of the job-document kinds); pick a kind, tap **Add a document** and choose one or
+  several files. A document never changes the switch: a line can carry the quote and the plans
+  and still be unscoped. The sheet lists them, and when a job is made from the line every
+  document goes onto the job under its kind.
 - The month **prints** week by week, then what each crew adds up to, and **exports to Excel**
-  with a Scoped column.
+  with Scoped and Documents columns.
 - **A line can become a job — on purpose, never by itself.** *Make a job from this line*
   opens the new-job form with the client, site, crew and the dates filled in; nothing exists
   on the board until you save it there. Once saved, the line shows the job's number and opens

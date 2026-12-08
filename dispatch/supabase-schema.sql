@@ -121,7 +121,8 @@ create table if not exists forward_works (
   days           integer not null default 1,     -- how many days from work_date, for a spell on site
   invoice_value  numeric,
   scoped         boolean not null default false, -- the office's say-so; shows pink until it is
-  scope_url      text not null default '',       -- the scope document, if one is attached
+  docs           jsonb not null default '[]'::jsonb, -- [{kind, name, url, type, size}]: scope, quote, plans, job details…
+  scope_url      text not null default '',       -- the first release's single scope document; the list above carries it now
   scope_name     text not null default '',
   scope_type     text not null default '',
   notes          text not null default '',
@@ -140,6 +141,12 @@ alter table forward_works add column if not exists scope_url  text not null defa
 alter table forward_works add column if not exists scope_name text not null default '';
 alter table forward_works add column if not exists scope_type text not null default '';
 alter table forward_works add column if not exists scoped boolean not null default false;
+alter table forward_works add column if not exists docs jsonb not null default '[]'::jsonb;
+-- A scope document attached before the list existed becomes the list's first entry.
+update forward_works
+   set docs = jsonb_build_array(jsonb_build_object('kind', 'scope', 'url', scope_url, 'name', scope_name, 'type', scope_type)),
+       scope_url = '', scope_name = '', scope_type = ''
+ where scope_url <> '' and docs = '[]'::jsonb;
 
 create index if not exists forward_works_month_idx on forward_works (month);
 create index if not exists forward_works_day_idx   on forward_works (work_date);

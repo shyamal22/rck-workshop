@@ -68,6 +68,7 @@ const setRole = async role => { await p.evaluate(([r, api]) => { localStorage.se
 const now = new Date(); const M = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 const D = n => `${M}-${String(n).padStart(2, '0')}`;
 const tmp = path.join(ROOT, 'dispatch', 'tests', '.scope.pdf'); fs.writeFileSync(tmp, '%PDF-1.4 fake scope');
+const tmp2 = path.join(ROOT, 'dispatch', 'tests', '.plans.pdf'); fs.writeFileSync(tmp2, '%PDF-1.4 fake plans');
 const check = (label, ok, extra) => { console.log(`  ${ok ? 'ok ' : 'FAIL'} ${label}${extra ? ' — ' + extra : ''}`); if (!ok) errs.push('CHECK: ' + label); };
 
 await p.goto(BASE); await t(300); await p.evaluate(() => localStorage.clear());
@@ -126,16 +127,22 @@ const add = async (client, site, crew, shift, value, day, ndays, how) => {
   if (ndays) await p.fill('#fwNDays', String(ndays));
   await p.selectOption('#fwCrew', crew); await p.selectOption('#fwShift', shift); await p.fill('#fwValue', String(value));
   if (how === 'switch') { await p.click('.switch'); await t(200); }
-  else if (how === 'file') { const [ch] = await Promise.all([p.waitForEvent('filechooser'), p.click('#fwScopeBtn')]); await ch.setFiles(tmp); await t(600); }
+  else if (how === 'file') { await p.selectOption('#fwDocKind', 'quote'); const [ch] = await Promise.all([p.waitForEvent('filechooser'), p.click('#fwDocBtn')]); await ch.setFiles(tmp); await t(600); }
+  else if (how === 'both') {
+    const [ch] = await Promise.all([p.waitForEvent('filechooser'), p.click('#fwDocBtn')]); await ch.setFiles([tmp, tmp2]); await t(800);
+    await p.selectOption('[data-dock="1"]', 'drawing'); await p.click('.switch'); await t(200);
+  }
   await p.click('#fwSave'); await t(700);
 };
-await add('Downer', 'Te Irirangi Dr', 'green', 'day', 125000, D(3), 1, 'file');
+await add('Downer', 'Te Irirangi Dr', 'green', 'day', 125000, D(3), 1, 'both');
 await add('Auckland Transport', 'Great South Rd', 'milling', 'night', 48000, D(3), 2);
 await add('Fulton Hogan', 'SH16 Kumeu', 'milling', 'night', 36500, D(10));
-await add('Auckland Council', 'Pakuranga carpark', 'chipseal', 'day', 18200, D(3), 1, 'switch');
-check('four lines, two scoped (one by file, one by switch)', db.forward_works.length === 4 && db.forward_works.filter(r => r.scoped).length === 2 && db.forward_works.filter(r => r.scope_url).length === 1);
+await add('Auckland Council', 'Pakuranga carpark', 'chipseal', 'day', 18200, D(3), 1, 'file');
+const downer = db.forward_works.find(r => r.client === 'Downer'), council = db.forward_works.find(r => r.client === 'Auckland Council');
+check('four lines; Downer scoped with two documents (scope, drawing)', db.forward_works.length === 4 && downer && downer.scoped && downer.docs.length === 2 && downer.docs[0].kind === 'scope' && downer.docs[1].kind === 'drawing');
+check('a quote on a line does not make it scoped', council && !council.scoped && council.docs.length === 1 && council.docs[0].kind === 'quote' && db.forward_works.filter(r => r.scoped).length === 1);
 await p.evaluate(() => { document.querySelectorAll('.fw-wh[data-week]').forEach(b => { if (b.getAttribute('aria-expanded') === 'false') b.click(); }); }); await t(400);
-check('night lines red, unscoped pink', (await p.evaluate(() => document.querySelectorAll('.fw-ent.night').length)) === 3 && (await p.evaluate(() => document.querySelectorAll('.fw-ent.unscoped').length)) === 3);
+check('night lines red, unscoped pink', (await p.evaluate(() => document.querySelectorAll('.fw-ent.night').length)) === 3 && (await p.evaluate(() => document.querySelectorAll('.fw-ent.unscoped').length)) === 4);
 check('two-day spell continues onto the next day', (await p.evaluate(d => document.querySelectorAll(`#day-${d} .fw-ent.cont`).length, D(4))) === 1);
 await p.click(`.fw-cal .d[data-day="${D(10)}"]`); await t(400);
 check('a day on its own', (await p.evaluate(() => document.querySelectorAll('.fw-week').length)) === 1 && await has('#fwAllWeeks'));
@@ -146,19 +153,20 @@ const y = await p.evaluate(() => window.scrollY);
 await p.evaluate(() => document.querySelector('.fw-ent.unscoped').click()); await t(500);
 check('a line opens in the sheet and the page stays put', await has('.bsheet .sh-facts') && Math.abs((await p.evaluate(() => window.scrollY)) - y) < 60);
 await p.click('.sh-switch .switch'); await t(600);
-check('quick switch saves scoped', db.forward_works.filter(r => r.scoped).length === 3 && log.includes('PATCH forward_works'));
+check('quick switch saves scoped', db.forward_works.filter(r => r.scoped).length === 2 && log.includes('PATCH forward_works'));
+check('the sheet lists the documents', (await p.evaluate(() => document.querySelectorAll('.bsheet .sh-docs .fw-doc').length)) >= 1);
 await p.click('#shScrim'); await t(300);
 await p.evaluate(() => { document.querySelectorAll('.fw-wh[data-week]').forEach(b => { if (b.getAttribute('aria-expanded') === 'false') b.click(); }); }); await t(300);
 await p.click('.fw-ent'); await t(300); await p.click('#shMakeJob'); await t(600);
 check('make a job opens the form prefilled', (await p.evaluate(() => location.hash)) === '#/new' && (await p.evaluate(() => document.querySelector('#client').value)) === 'Downer');
 await p.click('#save'); await t(1000);
-check('job made, line linked, scope document on the job', db.projects.length === 4 && !!db.forward_works[0].project_id && db.project_docs.some(d => d.kind === 'scope'));
+check('job made, line linked, both documents on the job with their kinds', db.projects.length === 4 && !!downer.project_id && db.project_docs.filter(d => d.project_id === downer.project_id && ['scope', 'drawing'].includes(d.kind)).length === 2);
 await p.goto(BASE + '#/forward'); await t(500);
 await p.evaluate(() => printForwardMonth(fwMonth())); await t(1200);
 check('the month prints week by week', (await p.evaluate(() => document.querySelectorAll('#printArea table.fwp').length)) >= 2);
 await p.evaluate(() => document.querySelector('#printArea').innerHTML = '');
 
 console.log('\nERRORS:', errs.length ? errs.join('\n') : 'none');
-fs.unlinkSync(tmp);
+fs.unlinkSync(tmp); fs.unlinkSync(tmp2);
 await b.close(); site.close(); api.close();
 process.exit(errs.length ? 1 : 0);
