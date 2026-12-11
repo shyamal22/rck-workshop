@@ -93,7 +93,7 @@ const ids = await p.evaluate(async () => {
   return out;
 });
 await p.goto(BASE + '#/jobs'); await t(300); await p.goto(BASE + '#/'); await t(600);
-check('landing page lists the job on site', (await p.evaluate(() => Array.from(document.querySelectorAll('.job-row.compact .ttl')).map(e => e.textContent))).includes('Great South Rd'));
+check('landing page lists the job on site: client bold, job name above', (await p.evaluate(() => Array.from(document.querySelectorAll('.job-row.compact .num')).map(e => e.textContent))).includes('Great South Rd') && (await p.evaluate(() => Array.from(document.querySelectorAll('.job-row.compact .ttl')).map(e => e.textContent))).includes('AT'));
 await p.goto(BASE + '#/jobs'); await t(600);
 const cards = () => p.evaluate(() => Array.from(document.querySelectorAll('.job-card .name')).map(e => e.textContent.trim()));
 check('board rests on planned + on site', (await cards()).join(',') === 'Great South Rd,Te Irirangi Dr', (await cards()).join(','));

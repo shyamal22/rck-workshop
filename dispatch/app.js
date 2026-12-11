@@ -9,7 +9,7 @@
    ===================================================================== */
 'use strict';
 
-const VERSION = '2.18.0';
+const VERSION = '2.18.1';
 
 /* A newer version has downloaded but can't take over until every tab of the
    old one is gone. Rather than leave someone tapping a feature that isn't
@@ -1645,10 +1645,10 @@ function renderHome(view) {
   const row = (p, i) => `
     <button class="job-row compact status-${statusTone(p.status)}" data-id="${p.id}" style="--i:${i}">
       <div class="hdr">
-        <span class="num">${jobNo(p)}</span>
+        <span class="num">${esc(p.name)}</span>
         <span class="pill"><span class="swatch"></span>${p.status === 'ongoing' ? `day ${daysOnSite(p)}` : startText(p.start_date).text}</span>
       </div>
-      <div class="ttl">${esc(p.name)}</div>
+      <div class="ttl">${esc(p.client || jobNo(p))}</div>
     </button>`;
 
   view.innerHTML = `
