@@ -9,7 +9,7 @@
    ===================================================================== */
 'use strict';
 
-const VERSION = '2.19.0';
+const VERSION = '2.19.1';
 
 /* A newer version has downloaded but can't take over until every tab of the
    old one is gone. Rather than leave someone tapping a feature that isn't
@@ -967,6 +967,31 @@ const Outbox = {
     return true;
   },
 
+  /* A write that points at a job the database has not got. It happens when
+     a job's own insert was refused (a column the database lacked, say) and
+     the job was then deleted on the phone: the line in the outline and the
+     documents that were made with it still say "job so-and-so", and the
+     database answers every one with a foreign key refusal, for ever. If the
+     job is still waiting to go, this write waits with it. If it is not
+     coming, a line is sent with no job and a document for it is dropped —
+     there is nothing for it to hang off. Returns false (a real problem),
+     'retry' (send it again, mended) or 'drop' (nothing to send). */
+  strayLink(op, err) {
+    const m = /violates foreign key constraint "[a-z_]+_project_id_fkey"/i.exec(err.message || '');
+    if (!m) return false;
+    const body = op.kind === 'insert' ? op.row : op.kind === 'patch' ? op.patch : null;
+    if (!body || !body.project_id) return false;
+    const pid = body.project_id;
+    if (Outbox.all().some(o => o.kind === 'insert' && o.table === 'projects' && o.row.id === pid)) return false;
+    if (op.table === 'forward_works' && op.kind === 'patch') {
+      body.project_id = null;
+      const r = DB.forward_works.find(x => x.id === op.id);
+      if (r && r.project_id === pid) { r.project_id = null; saveCache(); }
+      return 'retry';
+    }
+    return 'drop';
+  },
+
   async flush() {
     if (!connected()) return;
     const list = Outbox.all();
@@ -978,7 +1003,9 @@ const Outbox = {
         try {
           await Outbox.send(op);
         } catch (err) {
-          if (!Outbox.strayField(op, err)) throw err;
+          const fix = Outbox.strayField(op, err) ? 'retry' : Outbox.strayLink(op, err);
+          if (fix === 'drop') continue;
+          if (!fix) throw err;
           await Outbox.send(op);
         }
       } catch (err) {
@@ -1187,7 +1214,13 @@ async function deleteJob(p) {
   DB.diary_entries.forEach(e => { if (e.project_id === p.id) doomed.add(e.id); });
   DB.job_costs.forEach(l => { if (l.project_id === p.id) doomed.add(l.id); });
 
-  Outbox.save(Outbox.all().filter(op => !doomed.has(op.kind === 'insert' ? op.row.id : op.id)));
+  Outbox.save(Outbox.all().filter(op => !doomed.has(op.kind === 'insert' ? op.row.id : op.id)).map(op => {
+    // A line in the outline still waiting to say it has this job: it hasn't.
+    if (op.table === 'forward_works' && op.kind === 'patch' && op.patch && op.patch.project_id === p.id) op.patch.project_id = null;
+    return op;
+  }));
+  // The database unlinks its own lines (on delete set null); this copy does the same.
+  DB.forward_works.forEach(r => { if (r.project_id === p.id) r.project_id = null; });
 
   DB.project_docs = DB.project_docs.filter(d => d.project_id !== p.id);
   DB.diary_entries = DB.diary_entries.filter(e => e.project_id !== p.id);

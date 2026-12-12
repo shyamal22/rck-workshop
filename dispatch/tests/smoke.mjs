@@ -44,8 +44,9 @@ const api = http.createServer((req, res) => {
     if (!db[table]) return send(404, { message: 'no table' });
     const payload = chunks.length ? JSON.parse(Buffer.concat(chunks).toString() || '{}') : {};
     if (req.method === 'GET') { const off = +(url.searchParams.get('offset') || 0); const rows = db[table].slice(off); return send(200, rows, { 'content-range': `${off}-${off + rows.length - 1}/${db[table].length}` }); }
-    if (req.method === 'POST') { if (table === 'projects') payload.number = db.projects.length + 1; db[table].push(payload); log.push(`POST ${table}`); return send(201, [payload]); }
-    if (req.method === 'PATCH') { const id = url.searchParams.get('id').replace(/^eq\./, ''); const r = db[table].find(x => x.id === id); if (r) Object.assign(r, payload); log.push(`PATCH ${table}`); return send(204); }
+    const fk = () => table !== 'projects' && payload.project_id && !db.projects.some(x => x.id === payload.project_id);
+    if (req.method === 'POST') { if (fk()) { log.push(`FK ${table}`); return send(409, { message: `insert or update on table "${table}" violates foreign key constraint "${table}_project_id_fkey"` }); } if (table === 'projects') payload.number = db.projects.length + 1; db[table].push(payload); log.push(`POST ${table}`); return send(201, [payload]); }
+    if (req.method === 'PATCH') { if (fk()) { log.push(`FK ${table}`); return send(409, { message: `insert or update on table "${table}" violates foreign key constraint "${table}_project_id_fkey"` }); } const id = url.searchParams.get('id').replace(/^eq\./, ''); const r = db[table].find(x => x.id === id); if (r) Object.assign(r, payload); log.push(`PATCH ${table}`); return send(204); }
     if (req.method === 'DELETE') { const id = url.searchParams.get('id').replace(/^eq\./, ''); db[table] = db[table].filter(x => x.id !== id); log.push(`DELETE ${table}`); return send(204); }
     send(405, {});
   });
@@ -178,6 +179,11 @@ await p.evaluate(() => document.querySelector('.fw-ent').click()); await t(300);
 await p.fill('#fwSite', 'Te Irirangi Dr, Botany'); await p.fill('#fwValue', '130000'); await p.click('#fwSave'); await t(800);
 check('editing the line follows through to its planned job', jobOf(downer).site === 'Te Irirangi Dr, Botany' && jobOf(downer).name === 'Te Irirangi Dr, Botany' && jobOf(downer).contract_value === 130000);
 await p.evaluate(() => document.querySelector('.fw-ent').click()); await t(300); await p.click('#shEdit'); await t(400); await p.click('#fwDel'); await t(800);
+// A line and a document still pointing at a job the database never got: the
+// line is sent unlinked, the document is dropped, and no banner is left behind.
+const ghost = 'ghost-' + Date.now();
+await p.evaluate(([lineId, ghost]) => { Outbox.add({ kind: 'patch', table: 'forward_works', id: lineId, patch: { project_id: ghost } }); Outbox.add({ kind: 'insert', table: 'project_docs', row: { id: 'doc-' + ghost, project_id: ghost, kind: 'quote', title: 'Quote', file_url: 'x' } }); return Outbox.flush(); }, [fh.id, ghost]); await t(600);
+check('a link to a job the database never got heals itself', (await p.evaluate(() => Outbox.count())) === 0 && !(await p.evaluate(() => Outbox.problem())) && db.forward_works.find(r => r.id === fh.id).project_id === null && !db.project_docs.some(d => d.project_id === ghost) && log.filter(l => l === 'FK forward_works').length === 1);
 check('removing a line takes its untouched planned job with it', !db.forward_works.some(r => r.id === downer.id) && !db.projects.some(x => x.id === downer.project_id) && db.projects.length === 6);
 await p.goto(BASE + '#/forward'); await t(500);
 await p.evaluate(() => printForwardMonth(fwMonth())); await t(1200);
