@@ -40,6 +40,9 @@ create table if not exists projects (
   actual_cost    numeric,
   -- Which crew is on it. Blank until the office assigns one.
   crew           text not null default '',
+  -- The office's say-so that the job is scoped. A planned job glows orange
+  -- on the board until it is. Its forward works line says the same thing.
+  scoped         boolean not null default false,
   updated_at     timestamptz not null default now()
 );
 
@@ -49,6 +52,9 @@ create table if not exists projects (
 alter table projects add column if not exists contract_value numeric;
 alter table projects add column if not exists actual_cost    numeric;
 alter table projects add column if not exists crew           text not null default '';
+alter table projects add column if not exists scoped boolean not null default false;
+-- A job made from a forward works line that was already scoped is scoped too.
+update projects p set scoped = true from forward_works f where f.project_id = p.id and f.scoped and not p.scoped;
 alter table projects add column if not exists actual_invoice numeric;
 alter table projects add column if not exists variations     numeric;
 alter table projects add column if not exists pnl_notes      text not null default '';

@@ -9,7 +9,7 @@
    ===================================================================== */
 'use strict';
 
-const VERSION = '2.18.1';
+const VERSION = '2.19.0';
 
 /* A newer version has downloaded but can't take over until every tab of the
    old one is gone. Rather than leave someone tapping a feature that isn't
@@ -1156,6 +1156,16 @@ async function createJob(data) {
   return Store.insert('projects', row);
 }
 
+/** Mark a job scoped or not. The forward works line it came from, if any,
+    says the same thing, so the outline and the board never disagree. */
+async function setJobScoped(p, on) {
+  const stamp = { updated_at: new Date().toISOString(), updated_by: whoami() };
+  await Store.patch('projects', p.id, { scoped: !!on });
+  for (const r of DB.forward_works.filter(r => r.project_id === p.id)) {
+    if (!!r.scoped !== !!on) await Store.patch('forward_works', r.id, Object.assign({ scoped: !!on }, stamp));
+  }
+}
+
 /** Start a job: the moment the crew is on site it stops being a plan. */
 async function startJob(p) {
   if (p.status !== 'planned') return p;
@@ -1637,11 +1647,7 @@ function renderHome(view) {
   const feed = crewFeed(today());
   const issues = feed.filter(it => it.type === 'entry' && (it.e.kind === 'issue' || it.e.kind === 'delay')).length;
   const office = isOffice();
-  let fw = null;
-  if (office) {
-    const m = fwThisMonth(), rows = fwRows(m);
-    fw = { m, rows, total: fwTotal(rows), unscoped: rows.filter(r => !fwScoped(r)).length };
-  }
+  const unscoped = office ? jobs.filter(jobUnscoped).length : null;
   const row = (p, i) => `
     <button class="job-row compact status-${statusTone(p.status)}" data-id="${p.id}" style="--i:${i}">
       <div class="hdr">
@@ -1662,7 +1668,7 @@ function renderHome(view) {
       <a href="#/jobs" class="status-green"><span class="n">${onSite.length}</span><span class="l">On site</span></a>
       <a href="#/jobs" class="status-blue"><span class="n">${jobs.filter(p => p.status === 'planned').length}</span><span class="l">Planned</span></a>
       <a href="#/crew" class="${issues ? 'status-red' : ''}"><span class="n">${issues}</span><span class="l">Issues today</span></a>
-      ${fw ? `<a href="#/forward" class="${fw.unscoped ? 'warn' : ''}"><span class="n">${fw.unscoped}</span><span class="l">Not scoped</span></a>` : `<a href="#/crew"><span class="n">${feed.length}</span><span class="l">Logged today</span></a>`}
+      ${unscoped != null ? `<a href="#/jobs" class="${unscoped ? 'warn' : ''}"><span class="n">${unscoped}</span><span class="l">Not scoped</span></a>` : `<a href="#/crew"><span class="n">${feed.length}</span><span class="l">Logged today</span></a>`}
     </div>
 
     ${onSite.slice(0, 6).map(row).join('')}
@@ -1679,54 +1685,36 @@ function renderHome(view) {
    state. Completed jobs show only when their tab is pressed. */
 const boardFilter = { crew: 'all', status: 'active', q: '' };
 
-function jobCard(p, i) {
+/** A planned job that nobody has marked scoped yet: it glows on the board. */
+function jobUnscoped(p) { return !!p && p.status === 'planned' && !p.scoped; }
+/** What the tile's pill says: the day it is planned for, or that it is on
+    site and for how long. */
+function jobWhen(p) {
+  if (p.status === 'planned') return p.start_date ? fwWhen(p.start_date) : 'Planned';
+  if (p.status === 'completed') return 'Completed';
   const days = daysOnSite(p);
-  const issues = issueCount(p.id);
-  const when = p.status === 'planned' ? startText(p.start_date)
-    : p.status === 'completed' ? { text: 'finished ' + fmtShort(p.completed_at), late: false }
-    : { text: days === 1 ? 'day 1 on site' : `day ${days} on site`, late: false };
+  return days > 1 ? `On site · day ${days}` : 'On site';
+}
 
+function jobCard(p, i) {
+  const issues = issueCount(p.id);
+  const where = [p.site, p.name].map(v => (v || '').trim()).filter((v, k, a) => v && a.indexOf(v) === k).join(' · ');
+  const unscoped = jobUnscoped(p);
   return `
-    <button class="job-card status-${statusTone(p.status)}" data-id="${p.id}" style="--i:${i}">
+    <button class="job-card status-${statusTone(p.status)}${unscoped ? ' unscoped' : ''}" data-id="${p.id}" style="--i:${i}">
       <div class="hdr">
-        <span class="num">${jobNo(p)}</span>
+        <span class="name">${esc(p.client || p.name)}</span>
         ${p._unsent ? '<span class="pill plain">Not sent yet</span>' : ''}
-        <span class="pill"><span class="swatch"></span>${statusLabel(p.status)}</span>
+        <span class="pill"><span class="swatch"></span>${esc(jobWhen(p))}</span>
       </div>
-      <div class="name">${esc(p.name)}</div>
-      <div class="client">${esc(p.client || typeLabel(typeOf(p)))}${p.site ? ` · ${esc(p.site)}` : ''}</div>
-      ${dateLine(p, when)}
+      <div class="client">${esc(where || typeLabel(typeOf(p)))}</div>
       <div class="foot">
         ${crewPill(p)}
+        ${unscoped ? '<span class="pill plain unsc">Not scoped</span>' : ''}
         ${p.supervisor ? `<span class="who">${faceMark(p.supervisor, 'xs')}${esc(p.supervisor)}</span>` : ''}
         ${issues ? `<span class="pill plain issues">${issues} issue${issues > 1 ? 's' : ''}</span>` : ''}
       </div>
     </button>`;
-}
-
-/** Where the job is between its first and last planned day, as a line:
-    a dot at today, the dates at either end. */
-function dateLine(p, when) {
-  const start = p.start_date, end = p.end_date || p.start_date;
-  if (!start) return `<div class="dline none"><span class="${when.late ? 'overdue' : ''}">${esc(when.text)}</span></div>`;
-  const t = today();
-  let pct = 0;
-  if (p.status === 'completed') pct = 100;
-  else if (t >= end) pct = 100;
-  else if (t > start) {
-    const span = (new Date(end + 'T00:00:00') - new Date(start + 'T00:00:00')) / 86400000;
-    const gone = (new Date(t + 'T00:00:00') - new Date(start + 'T00:00:00')) / 86400000;
-    pct = Math.round(100 * gone / Math.max(1, span));
-  }
-  return `
-    <div class="dline" style="--pct:${pct}%">
-      <div class="track"><i class="fill"></i><i class="now"></i></div>
-      <div class="ends">
-        <span>${esc(fmtShort(start))}</span>
-        <span class="mid ${when.late ? 'overdue' : ''}">${esc(when.text)}</span>
-        <span>${end !== start ? esc(fmtShort(end)) : ''}</span>
-      </div>
-    </div>`;
 }
 
 function wireJobCards(root) {
@@ -2476,6 +2464,10 @@ function renderJob(view) {
     </div>
 
     ${p.status === 'planned' ? `
+      <div class="switchrow${p.scoped ? ' on' : ' warn'}" id="scopedRow">
+        <div><b>Scoped</b><span>${p.scoped ? 'Yes' : 'No'}</span></div>
+        ${isOffice() ? `<label class="switch"><input type="checkbox" id="jobScoped" ${p.scoped ? 'checked' : ''}><i></i></label>` : ''}
+      </div>
       <button class="btn primary wide" id="start">${icon('play')}Start job — crew is on site</button>` : ''}
 
     ${p.status === 'ongoing' ? `
@@ -2505,6 +2497,13 @@ function renderJob(view) {
         ${isDirector() ? `
           <button class="btn sm danger wide mt" id="del">${icon('trash')}Delete this job for good</button>` : ''}
       </div>` : ''}`;
+
+  const scopedSw = $('#jobScoped', view);
+  if (scopedSw) scopedSw.onchange = async function () {
+    await setJobScoped(p, this.checked);
+    toast(this.checked ? 'Marked scoped' : 'Marked not scoped');
+    render();
+  };
 
   const startBtn = $('#start', view);
   if (startBtn) startBtn.onclick = async () => {
@@ -3042,11 +3041,9 @@ function renderJobEdit(view) {
   }
   $('#title').textContent = editing ? 'Edit job' : 'New job';
 
-  // A new job can arrive prefilled from the forward works outline.
-  const from = !editing && jobPrefill ? jobPrefill : null;
-  const p = editing || from || {};
+  const p = editing || {};
   const keys = allTypeKeys();
-  const cur = editing ? typeOf(editing) : (from && keys.includes(from.work_type) ? from.work_type : 'milling');
+  const cur = editing ? typeOf(editing) : 'milling';
 
   // Everyone who has been named as a supervisor before, so the office picks
   // rather than retypes — and can still type someone new.
@@ -3080,6 +3077,11 @@ function renderJobEdit(view) {
         <label class="field grow"><span>Last day (planned)</span>
           <input type="date" id="end" value="${esc(p.end_date || '')}"></label>
       </div>
+      ${!editing || p.status === 'planned' ? `
+      <div class="switchrow${p.scoped ? ' on' : ' warn'}">
+        <div><b>Scoped</b><span>${p.scoped ? 'Yes' : 'No'}</span></div>
+        <label class="switch"><input type="checkbox" id="jobScoped" ${p.scoped ? 'checked' : ''}><i></i></label>
+      </div>` : ''}
 
       <label class="field"><span>Crew</span>
         <select id="crew">
@@ -3143,6 +3145,8 @@ function renderJobEdit(view) {
       supervisor: $('#super', view).value.trim(),
       contact: $('#contact', view).value.trim(),
     };
+    const scopedBox = $('#jobScoped', view);
+    if (scopedBox) data.scoped = scopedBox.checked;
 
     this.disabled = true;
     this.textContent = 'Saving…';
@@ -3161,23 +3165,11 @@ function renderJobEdit(view) {
           }
         }
         await Store.patch('projects', editing.id, data);
+        if (scopedBox) await setJobScoped(editing, scopedBox.checked);
         toast('Saved');
         go('#/job/' + editing.id);
       } else {
-        if (from && from.contract_value != null) data.contract_value = from.contract_value;
         const saved = await createJob(data);
-        // Made from a forward works line: the line now points at its job, and
-        // every document on the line goes on the job, each under its kind.
-        if (from && from.forward_id && DB.forward_works.some(r => r.id === from.forward_id)) {
-          await Store.patch('forward_works', from.forward_id, { project_id: saved.id, updated_at: new Date().toISOString(), updated_by: whoami() });
-          for (const d of (from.docs || [])) {
-            if (!d || !d.url) continue;
-            await Store.insert('project_docs', { id: uid(), project_id: saved.id, kind: d.kind || 'other', title: docKindLabel(d.kind),
-              audience: 'all', file_name: d.name || 'document', file_url: d.url, file_type: d.type || '',
-              file_size: d.size || 0, notes: 'From the forward works outline', uploaded_by: whoami(), uploaded_at: new Date().toISOString() });
-          }
-        }
-        jobPrefill = null;
         toast(connected() ? 'Job created' : 'Saved on this device');
         go('#/job/' + saved.id);
       }
@@ -3361,8 +3353,7 @@ function wireCosts(view, p) {
    a row; a line opens in a sheet over the page. Jobs are made from a
    line one at a time, never by themselves.
    ================================================================ */
-const fwView = { month: null, view: 'calendar', day: null, open: null, sheet: null, addDate: null };
-let jobPrefill = null;   // what the new-job form opens with, when a line is turned into a job
+const fwView = { month: null, day: null, sheet: null, addDate: null };
 let docsDraft = null;    // the documents on the open form, until it is saved (null = as the line has them)
 
 function fwThisMonth() { return today().slice(0, 7); }
@@ -3383,9 +3374,63 @@ function fwDays(r) { return Math.max(1, Math.min(31, Number(r.days) || 1)); }
 function fwLast(r) { return r.work_date ? dayShift(r.work_date, fwDays(r) - 1) : null; }
 /** Does the line's spell on site cover this day? */
 function fwCovers(r, day) { return !!r.work_date && r.work_date <= day && day <= fwLast(r); }
-/** Scoped is the office's say-so: the switch on the line, nothing else.
-    A line can carry a quote, plans and job details and still be unscoped. */
-function fwScoped(r) { return !!(r && r.scoped); }
+/** Scoped is the office's say-so: the switch, nothing else. A line can
+    carry a quote, plans and job details and still be unscoped. The job a
+    line made has the final word, so the board and the outline agree. */
+function fwScoped(r) {
+  if (!r) return false;
+  const job = r.project_id ? jobById(r.project_id) : null;
+  return job ? !!job.scoped : !!r.scoped;
+}
+/** The job a line stands for on the board. */
+function fwJob(r) { return r && r.project_id ? jobById(r.project_id) : null; }
+/** What a line's job is called when the line names it: the site, or the client. */
+function fwJobName(r) { return (r.site || r.client || 'Job').trim(); }
+const FW_WORK_TYPE = { milling: 'milling', chipseal: 'chipseal', spraying: 'spraying', subbie: 'paving', green: 'paving', yellow: 'paving', civil: 'other' };
+/** The fields of a job that follow its line. */
+function fwJobFields(r) {
+  return {
+    client: r.client || '', site: r.site || '', crew: crewOf(r) || '',
+    contract_value: r.invoice_value == null ? null : r.invoice_value,   // an office figure, never on a site phone
+    start_date: r.work_date || (r.month ? r.month.slice(0, 10) : null),
+    end_date: r.work_date ? fwLast(r) : null,
+    scoped: !!r.scoped
+  };
+}
+/** Every document on the line that the job has not got yet goes on the job. */
+async function fwDocsToJob(r, job) {
+  const have = new Set(docsFor(job.id).map(d => d.file_url));
+  for (const d of fwDocs(r)) {
+    if (!d.url || have.has(d.url)) continue;
+    await Store.insert('project_docs', { id: uid(), project_id: job.id, kind: d.kind || 'other', title: docKindLabel(d.kind),
+      audience: 'all', file_name: d.name || 'document', file_url: d.url, file_type: d.type || '',
+      file_size: d.size || 0, notes: 'From the forward works outline', uploaded_by: whoami(), uploaded_at: new Date().toISOString() });
+  }
+}
+/** A line goes on the outline and a planned job appears on the board, the
+    two tied together. Called the moment a line is added. */
+async function fwMakeJob(r) {
+  const job = await createJob(Object.assign({
+    name: fwJobName(r),
+    work_type: FW_WORK_TYPE[crewOf(r)] || 'other',
+    description: [r.shift === 'night' ? 'Night shift.' : '', r.notes].filter(Boolean).join(' '),
+    supervisor: '', contact: ''
+  }, fwJobFields(r)));
+  await Store.patch('forward_works', r.id, { project_id: job.id, updated_at: new Date().toISOString(), updated_by: whoami() });
+  await fwDocsToJob(r, job);
+  return job;
+}
+/** A line changed: its job follows while the job is still only planned.
+    Once the crew is on site the job is its own record. */
+async function fwFollow(before, r) {
+  const job = fwJob(r);
+  if (!job) return;
+  if (job.status !== 'planned') { if (!!job.scoped !== !!r.scoped) await Store.patch('projects', job.id, { scoped: !!r.scoped }); return; }
+  const data = fwJobFields(r);
+  if (before && job.name === fwJobName(before)) data.name = fwJobName(r);
+  await Store.patch('projects', job.id, data);
+  await fwDocsToJob(r, job);
+}
 /** The documents on a line. Lines from before the list carry one scope
     document in three columns; it reads as the first entry of the list. */
 function fwDocs(r) {
@@ -3430,21 +3475,6 @@ function fwWeeks(month) {
     start = dayShift(start, 7);
   }
   return weeks;
-}
-/** Which weeks are open: this week when looking at this month, otherwise
-    the first week with anything in it. Remembered per month once touched. */
-function fwOpenWeeks(month, weeks, rows) {
-  if (fwView.open && fwView.open.month === month) return fwView.open.set;
-  const set = new Set();
-  const t = today();
-  const i = weeks.findIndex(w => w.includes(t));
-  if (i >= 0 && t.slice(0, 7) === month) set.add(i);
-  else {
-    const j = weeks.findIndex(w => rows.some(r => r.work_date && w.includes(r.work_date)));
-    set.add(j >= 0 ? j : 0);
-  }
-  fwView.open = { month, set };
-  return set;
 }
 /** The nearest sensible day to add work on: the day picked, today if it is
     in the month, otherwise the 1st. */
@@ -3493,7 +3523,6 @@ function renderForward(view) {
   const next = fwRows(fwShift(month, 1));
   const undated = rows.filter(r => !r.work_date);
   const weeks = fwWeeks(month);
-  const openWeeks = fwOpenWeeks(month, weeks, rows);
   const onDay = day => rows.filter(r => fwCovers(r, day));
   const nowDay = today();
   const picked = fwView.day && fwView.day.slice(0, 7) === month ? fwView.day : null;
@@ -3523,14 +3552,14 @@ function renderForward(view) {
     </div>
 
     ${picked ? `
-    <div class="fw-week open">
+    <div class="fw-week">
       <div class="fw-wh"><b>${esc(fmtDayDate(picked))}</b><span>${onDay(picked).length ? `${onDay(picked).length} job${onDay(picked).length === 1 ? '' : 's'}` : 'nothing on'}</span></div>
       ${dayRow(picked)}
     </div>
     <button class="btn wide mb" id="fwAllWeeks">Show the whole month</button>` : `
 
     ${undated.length ? `
-    <div class="fw-week open">
+    <div class="fw-week">
       <div class="fw-wh"><b>No day yet</b><span>${undated.length} line${undated.length === 1 ? '' : 's'}</span></div>
       <div class="fw-ents pad">${undated.map(r => fwEntry(r, null)).join('')}</div>
     </div>` : ''}
@@ -3538,37 +3567,14 @@ function renderForward(view) {
     ${weeks.map((w, i) => {
       const inMonth = w.filter(d => d.slice(0, 7) === month);
       const weekRows = rows.filter(r => r.work_date && inMonth.includes(r.work_date));
-      const isOpen = openWeeks.has(i);
       return `
-      <div class="fw-week${isOpen ? ' open' : ''}" id="wk${i}">
-        <button class="fw-wh" data-week="${i}" aria-expanded="${isOpen}">
+      <div class="fw-week" id="wk${i}">
+        <div class="fw-wh">
           <b>Week ${i + 1}</b><span>w/c Mon ${fwDayNo(w[0])} ${MONTHS[Number(w[0].slice(5, 7)) - 1]} · ${
             weekRows.length ? `${weekRows.length} job${weekRows.length === 1 ? '' : 's'} · ${esc(fmtMoney(fwTotal(weekRows)))}` : 'nothing yet'}</span>
-          ${icon('chevR')}
-        </button>
-        ${isOpen ? w.map(dayRow).join('') : ''}
+        </div>
+        ${w.map(dayRow).join('')}
       </div>`; }).join('')}`}`;
-
-  const byCrew = fwByCrew(rows).map(g => `
-      <div class="fw-crew">
-        <div class="fw-ch">${crewDot(g.crew.key)} <b>${esc(g.crew.label)}</b>
-          <span>${g.rows.length} job${g.rows.length === 1 ? '' : 's'} · ${esc(fmtMoney(fwTotal(g.rows)))}</span></div>
-        ${g.rows.map(r => {
-          const job = r.project_id ? jobById(r.project_id) : null;
-          return `
-          <button class="fw-row${fwView.sheet && fwView.sheet.id === r.id ? ' on' : ''}${r.shift === 'night' ? ' night' : ''}${fwScoped(r) ? '' : ' unscoped'}" data-id="${r.id}">
-            <div class="fw-main">
-              <b>${esc(r.client || 'Client not named')}</b>
-              <span>${r.work_date ? `${fwDayName(r.work_date)} ${fwDayNo(r.work_date)}${fwDays(r) > 1 ? '–' + fwDayNo(fwLast(r)) : ''} · ` : 'No day yet · '}${esc(r.site || 'Site to be confirmed')}</span>
-            </div>
-            <div class="fw-side">
-              <b>${esc(fmtMoney(r.invoice_value))}</b>
-              <span class="pill ${r.shift === 'night' ? 'night' : 'plain'}">${fwShiftLabel(r.shift)}</span>
-              ${fwScoped(r) ? (job ? `<span class="pill plain">${esc(jobNo(job))}</span>` : '') : '<span class="pill warn">Not scoped</span>'}
-            </div>
-          </button>`; }).join('')}
-      </div>`).join('') || `
-      <div class="empty"><b>Nothing planned for ${esc(fwLabel(month))}</b></div>`;
 
   view.innerHTML = `
     <div class="daynav">
@@ -3596,12 +3602,7 @@ function renderForward(view) {
 
     <button class="btn primary wide mb" id="fwAdd" ${forwardTableMissing ? 'disabled' : ''}>${icon('plus')}Add work to ${esc(fwLabel(month))}</button>
 
-    <div class="seg">
-      <a href="#/forward" data-view="calendar" class="${fwView.view === 'calendar' ? 'on' : ''}">Calendar</a>
-      <a href="#/forward" data-view="crew" class="${fwView.view === 'crew' ? 'on' : ''}">By crew</a>
-    </div>
-
-    ${fwView.view === 'crew' ? byCrew : calendar}
+    ${calendar}
 
     ${rows.length ? `
     <div class="card">
@@ -3621,19 +3622,13 @@ function renderForward(view) {
   $('#mNext', view).onclick = () => goMonth(fwShift(month, 1));
   const back = $('#mThis', view);
   if (back) back.onclick = () => goMonth(null);
-  $$('.seg a', view).forEach(a => a.onclick = e => { e.preventDefault(); fwView.view = a.dataset.view; render(); });
   const openSheet = sheet => { fwView.sheet = sheet; docsDraft = null; render(); };
   $('#fwAdd', view).onclick = () => { fwView.addDate = null; openSheet({ mode: 'add' }); };
   $$('.fw-add', view).forEach(b => b.onclick = () => { fwView.addDate = b.dataset.day; openSheet({ mode: 'add' }); });
-  $$('.fw-row, .fw-ent', view).forEach(b => b.onclick = () => openSheet({ id: b.dataset.id, mode: 'info' }));
+  $$('.fw-ent', view).forEach(b => b.onclick = () => openSheet({ id: b.dataset.id, mode: 'info' }));
   // A day on the calendar: just that day, until it is tapped again.
   $$('.fw-cal .d', view).forEach(b => b.onclick = () => { fwView.day = fwView.day === b.dataset.day ? null : b.dataset.day; render(); });
   const all = $('#fwAllWeeks', view); if (all) all.onclick = () => { fwView.day = null; render(); };
-  $$('.fw-wh[data-week]', view).forEach(b => b.onclick = () => {
-    const i = Number(b.dataset.week);
-    if (openWeeks.has(i)) openWeeks.delete(i); else openWeeks.add(i);
-    render();
-  });
   const pr = $('#fwPrint', view); if (pr) pr.onclick = () => printForwardMonth(month);
   const cs = $('#fwCsv', view);   if (cs) cs.onclick = () => exportForwardCsv(month);
   if (fwView.sheet) wireFwSheet(host, month);
@@ -3660,7 +3655,7 @@ function fwSheet(month) {
         <dt>Scoped</dt><dd class="sh-switch"><label class="switch"><input type="checkbox" id="shScoped" ${fwScoped(r) ? 'checked' : ''}><i></i></label>
           ${fwScoped(r) ? '<span class="okx">Yes</span>' : '<span class="warnx">No</span>'}</dd>
         <dt>Documents</dt><dd class="sh-docs">${fwDocs(r).length ? fwDocs(r).map(fwDocLink).join('') : '<span class="muted">none yet</span>'}</dd>
-        ${job ? `<dt>Job</dt><dd><a href="#/job/${job.id}">${esc(jobNo(job))} — ${esc(job.name)}</a></dd>` : ''}
+        ${job ? `<dt>Job</dt><dd><a href="#/job/${job.id}">${esc(jobNo(job))} — ${esc(job.name)}</a> · ${esc(jobWhen(job))}</dd>` : ''}
         ${r.notes ? `<dt>Note</dt><dd>${esc(r.notes)}</dd>` : ''}
       </dl>
       <div class="btn-row">
@@ -3763,31 +3758,20 @@ function wireFwSheet(view, month) {
     // Flick it here and it is saved: the quick way through a month of lines.
     $('#shScoped', view).onchange = async function () {
       await Store.patch('forward_works', r.id, { scoped: this.checked, updated_at: new Date().toISOString(), updated_by: whoami() });
+      const job = fwJob(r);
+      if (job && !!job.scoped !== this.checked) await Store.patch('projects', job.id, { scoped: this.checked });
       toast(this.checked ? 'Marked scoped' : 'Marked not scoped');
       render();
     };
     const mk = $('#shMakeJob', view);
-    if (mk) mk.onclick = () => fwMakeJob(r);
+    if (mk) mk.onclick = async () => {
+      mk.disabled = true;
+      try { const job = await fwMakeJob(r); fwView.sheet = null; go('#/job/' + job.id); }
+      catch (err) { mk.disabled = false; toast('Could not make the job: ' + err.message); }
+    };
     return;
   }
   wireFwForm(view, r, month, close);
-}
-
-function fwMakeJob(r) {
-  jobPrefill = {
-    forward_id: r.id,
-    name: [r.client, r.site].filter(Boolean).join(' — '),
-    client: r.client || '', site: r.site || '', crew: crewOf(r),
-    work_type: { milling: 'milling', chipseal: 'chipseal', spraying: 'spraying', subbie: 'paving' }[crewOf(r)] || '',
-    description: [r.shift === 'night' ? 'Night shift.' : 'Day shift.', r.notes].filter(Boolean).join(' '),
-    contract_value: r.invoice_value,     // what it is worth: an office figure, never on a site phone
-    start_date: r.work_date || r.month,
-    end_date: r.work_date ? fwLast(r) : null,
-    docs: fwDocs(r)
-  };
-  if (!crewOf(r)) delete jobPrefill.crew;
-  fwView.sheet = null;
-  go('#/new');
 }
 
 function wireFwForm(view, editing, month, close) {
@@ -3866,10 +3850,16 @@ function wireFwForm(view, editing, month, close) {
     if (bad) return toast(bad);
     this.disabled = true;
     try {
-      if (editing) await Store.patch('forward_works', editing.id, data);
-      else await Store.insert('forward_works', fresh(data));
+      if (editing) {
+        await Store.patch('forward_works', editing.id, data);
+        await fwFollow(editing, DB.forward_works.find(x => x.id === editing.id) || Object.assign({}, editing, data));
+      } else {
+        const row = fresh(data);
+        await Store.insert('forward_works', row);
+        await fwMakeJob(row);
+      }
       fwView.month = data.month.slice(0, 7);
-      toast(editing ? 'Saved' : `Added to ${fwWhen(data.work_date)}`);
+      toast(editing ? 'Saved' : `Added to ${fwWhen(data.work_date)} and to the jobs`);
       close();
     } catch (err) {
       this.disabled = false;
@@ -3882,8 +3872,10 @@ function wireFwForm(view, editing, month, close) {
     const data = read();
     const bad = check(data);
     if (bad) return toast(bad);
-    await Store.insert('forward_works', fresh(data, { work_date: day, month: day.slice(0, 7) + '-01', project_id: null }));
-    toast(`Copied to ${fwWhen(day)}`);
+    const row = fresh(data, { work_date: day, month: day.slice(0, 7) + '-01', project_id: null });
+    await Store.insert('forward_works', row);
+    await fwMakeJob(row);
+    toast(`Copied to ${fwWhen(day)} and to the jobs`);
     fwView.month = day.slice(0, 7); fwView.day = null; close();
   };
   const cw = $('#fwCopyWeek', view);
@@ -3899,8 +3891,13 @@ function wireFwForm(view, editing, month, close) {
   };
   const del = $('#fwDel', view);
   if (del) del.onclick = async () => {
-    if (!confirm('Remove this line from the outline? Any job made from it stays.')) return;
+    const job = fwJob(editing);
+    const takeJob = job && job.status === 'planned' && !entriesFor(job.id).length;
+    const msg = takeJob ? `Remove this line from the outline? ${jobNo(job)} on the board goes with it.`
+      : job ? `Remove this line from the outline? ${jobNo(job)} stays on the board.` : 'Remove this line from the outline?';
+    if (!confirm(msg)) return;
     await Store.remove('forward_works', editing.id);
+    if (takeJob) await deleteJob(job);
     toast('Removed'); close();
   };
 }
