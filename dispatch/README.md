@@ -91,10 +91,14 @@ diary entry makes it *on site*; the supervisor taps **Project completed** and it
   foot of every screen with the New job button; Forward works appears on Office and Director
   devices (Today on site is still in the ⋮ menu). A **house button** sits at the top of every other screen and goes straight back —
   the back arrow retraces your steps, the house skips them.
-- **A job card reads its dates as a line**: the first day on the left, the last on the right,
-  a dot where today is, and under it how far along the job is — *day 3 on site*, *tomorrow*,
-  *2 days overdue*. The status is the coloured chip top right; crew, supervisor and any issues
-  sit along the foot.
+- **A job card is the client, the site and the crew.** The client in bold, the site and the
+  job's name under it, and a chip top right that says the day it is planned for (in blue),
+  **On site** — with *day 3* once it has been there more than a day — or **Completed**. No job
+  number, no timeline. Crew, supervisor and any issues sit along the foot.
+- **Scoped is on the job too.** A planned job carries a Scoped switch on its page and on the
+  edit form; until it is on, the card glows **orange** with a *Not scoped* chip, and the landing
+  page counts the planned jobs still unscoped. The switch and the job's forward works line
+  always say the same thing, whichever one you flick.
 - **Forward works is the outline of the months ahead**, kept by hand the way the programme
   was kept on the spreadsheet. One line per piece of work: **client, site location, crew, the
   day, how many days, day or night shift, and the invoice value**. The screen shows one month
@@ -104,12 +108,10 @@ diary entry makes it *on site*; the supervisor taps **Project completed** and it
   one card each, a day a row** — the same Monday-to-Sunday weeks as the spreadsheet, with grey
   days where the week runs past the month — and on every row the lines for that day, each
   with its crew colour, client, site, shift and value, plus a **+** to add work on that day.
-  **By crew** shows the same month grouped by crew instead, with a subtotal on each.
-- **Weeks fold.** Only this week opens by itself; tap a week's heading to open or close it,
-  and tap a day on the calendar to see that day alone, with everything else out of the way,
-  until you tap it again or choose *Show the whole month*.
+  Every week sits open; tap a day on the calendar to see that day alone, with everything else
+  out of the way, until you tap it again or choose *Show the whole month*.
 - **A line opens in a sheet over the page**, not at the top of it: client, site, when, shift,
-  crew, whether it is scoped, and its job if it has one, with **Edit** and **Make a job**.
+  crew, whether it is scoped, its documents and its job, with **Edit** and **Open the job**.
   Edit is where it is changed, removed, or **copied to next week** or **next month**.
 - **Night shifts read in red** — on the day, in the crew list, in the sheet and on paper.
 - **Scoped is a switch, and only the switch.** Flick it in the sheet and it is saved; it is
@@ -124,10 +126,13 @@ diary entry makes it *on site*; the supervisor taps **Project completed** and it
   document goes onto the job under its kind.
 - The month **prints** week by week, then what each crew adds up to, and **exports to Excel**
   with Scoped and Documents columns.
-- **A line can become a job — on purpose, never by itself.** *Make a job from this line*
-  opens the new-job form with the client, site, crew and the dates filled in; nothing exists
-  on the board until you save it there. Once saved, the line shows the job's number and opens
-  it. Changing the line afterwards does not change the job.
+- **A line is a job.** The moment a line is added to the outline (or copied to another week
+  or month) a planned job appears on the board with the client, site, crew, dates, value,
+  scoped state and documents of the line, named after its site. While the job is still only
+  planned, changing the line changes the job; once the crew is on site the job is its own
+  record and only Scoped still follows. Removing a line takes an untouched planned job with
+  it and leaves one that has a diary. Lines loaded before this (by SQL, say) show **Make a
+  job** in the sheet, which makes it on the spot.
 - **The crews** are Green, Yellow, Civil, Chipseal, Spraying, Subcontractor asphalt and
   Milling. They are the same list on the board's filter, on a job and in forward works.
 - **The profit and loss on a job** is filled in after it is finished, on the job's own
