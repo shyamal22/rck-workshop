@@ -274,7 +274,6 @@ Android), then **Settings** → name, role, and the two values.
 | **See a job's profit and loss** | | | ✓ |
 | **Enter the costs, invoice and variations** | | | ✓ |
 | **Forward works** — the months ahead | | ✓ | ✓ |
-| **Archive a job** | | | ✓ |
 
 A diary entry written from a director's phone reads *· Director* in the record. Supervisors
 stay unlabelled, since that is the default on site and the tag would be noise on every line.
@@ -326,11 +325,14 @@ Workshop in the same repository and GitHub Pages serves it from
   now go to IndexedDB, which holds hundreds of megabytes; localStorage keeps only the
   settings. Settings shows **Room on this phone**. A browser with no IndexedDB (some private
   windows) falls back to the old place, giving up the copy of the diary before the queue.
-- **Two ways to get rid of a job, and they are not the same.** **Archive** takes it off the
-  board and out of the profit and loss while keeping every record — that is the one for a job
-  that was cancelled, and it can be undone. **Delete** destroys the job with its diary, its
-  documents and its costing, for everyone, with no undo; it asks you to type the job number
-  first. Both are a director's call. A completed job can still be reopened by the office.
+- **Getting rid of a job.** **Delete** destroys the job with its diary, its documents and its
+  costing, for everyone, with no undo; it asks you to type the job number first. It is a
+  director's call. A completed job can still be reopened by the office. (Jobs archived under
+  an earlier version stay off the board and show a **Restore** button; nothing new is archived.)
+- **The job page is short on purpose**: the header, the scope, four figures, contact,
+  supervisor and planned dates, the Scoped switch, Start or Complete, the full job report, and
+  the office's edit and delete. The diary has its own tab, where entries are added and a day
+  is printed.
 - **The money is not a secret from the database.** The profit and loss is hidden from site
   and office phones by the app, not by the database — same as the office-only documents.
   Anyone holding the key can read it directly. See the note on logins above before deciding

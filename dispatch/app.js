@@ -9,7 +9,7 @@
    ===================================================================== */
 'use strict';
 
-const VERSION = '2.19.2';
+const VERSION = '2.19.3';
 
 /* A newer version has downloaded but can't take over until every tab of the
    old one is gone. Rather than leave someone tapping a feature that isn't
@@ -2466,7 +2466,6 @@ function renderJob(view) {
 
   const docs = docsFor(p.id);
   const entries = entriesFor(p.id);
-  const days = diaryDays(p.id);
   const issues = issueCount(p.id);
 
   view.innerHTML = `
@@ -2491,10 +2490,8 @@ function renderJob(view) {
         <tr><th>Planned dates</th><td>${p.start_date
             ? fmtDate(p.start_date) + (p.end_date && p.end_date !== p.start_date ? ' to ' + fmtDate(p.end_date) : '')
             : '<span class="muted">not set</span>'}</td></tr>
-        ${p.started_at ? `<tr><th>Started</th><td>${fmtDateTime(p.started_at)}${p.started_by ? ' · ' + esc(p.started_by) : ''}</td></tr>` : ''}
         ${p.completed_at ? `<tr><th>Completed</th><td>${fmtDateTime(p.completed_at)}${p.completed_by ? ' · ' + esc(p.completed_by) : ''}</td></tr>` : ''}
         ${p.completion_notes ? `<tr><th>Closing note</th><td style="white-space:pre-wrap">${esc(p.completion_notes)}</td></tr>` : ''}
-        <tr><th>Created</th><td>${fmtDate(p.created_at)}${p.created_by ? ' · ' + esc(p.created_by) : ''}</td></tr>
       </table>
     </div>
 
@@ -2507,28 +2504,20 @@ function renderJob(view) {
       <button class="btn primary wide" id="start">${icon('play')}Start job — crew is on site</button>` : ''}
 
     ${p.status === 'ongoing' ? `
-      <div class="btn-row">
-        <a class="btn primary" href="#/entry/${p.id}">${icon('plus')}Add diary entry</a>
-        <button class="btn" id="finish">${icon('check')}Complete job</button>
-      </div>` : ''}
+      <button class="btn wide" id="finish">${icon('check')}Complete job</button>` : ''}
 
     ${p.status === 'completed' ? `
       <div class="banner info">This job is finished. The diary and documents stay exactly as they are.
       ${isOffice() ? ' Reopen it below if it was closed by mistake.' : ''}</div>` : ''}
 
-    <div class="card">
-      <div class="btn-row">
-        <button class="btn" id="fullReport">${icon('printer')}Full job report</button>
-        <button class="btn" id="dayReport">${icon('printer')}One day</button>
-      </div>
-    </div>
+    <button class="btn wide" id="fullReport">${icon('printer')}Full job report</button>
 
     ${isOffice() ? `
       <div class="card">
         <div class="btn-row">
           <a class="btn sm" href="#/edit/${p.id}">Edit job details</a>
           ${p.status === 'completed' ? '<button class="btn sm" id="reopen">Reopen job</button>' : ''}
-          ${isDirector() ? `<button class="btn sm" id="archive">${p.archived ? 'Restore' : 'Archive'}</button>` : ''}
+          ${isDirector() && p.archived ? '<button class="btn sm" id="archive">Restore</button>' : ''}
         </div>
         ${isDirector() ? `
           <button class="btn sm danger wide mt" id="del">${icon('trash')}Delete this job for good</button>` : ''}
@@ -2560,13 +2549,6 @@ function renderJob(view) {
   };
 
   $('#fullReport', view).onclick = () => printJobReport(p);
-  $('#dayReport', view).onclick = () => {
-    if (!days.length) return toast('No diary days yet');
-    const pick = prompt('Which day? (YYYY-MM-DD)\n\nDays with entries:\n' + days.join('\n'), days[0]);
-    if (!pick) return;
-    if (!days.includes(pick.trim())) return toast('No diary entries on that day');
-    printDayReport(p, pick.trim());
-  };
 
   const reopen = $('#reopen', view);
   if (reopen) reopen.onclick = async () => {
