@@ -121,6 +121,15 @@ check('added type saved on the entry only', last && last.label === 'Emulsion spr
 await p.goto(BASE + '#/entry/' + ids[0]); await t(500);
 check('next picker does not list it', !(await p.evaluate(() => Array.from(document.querySelectorAll('#kind option')).some(o => o.textContent === 'Emulsion spray started'))));
 
+// Planning notes go in the diary of a planned job without putting it on site or touching Scoped.
+await p.evaluate(id => Store.patch('projects', id, { scoped: true }), ids[1]);
+await p.goto(BASE + '#/entry/' + ids[1]); await t(500);
+await p.selectOption('#kind', 'client_request'); await p.fill('#body', 'Client wants the carpark done first'); await p.click('#save'); await t(700);
+const plannedJob = () => db.projects.find(x => x.id === ids[1]);
+check('an entry on a planned job leaves it planned and scoped', plannedJob().status === 'planned' && plannedJob().scoped === true && db.diary_entries.some(e => e.project_id === ids[1]));
+await p.goto(BASE + '#/job/' + ids[1]); await t(500);
+check('planned job page: scoped on, start button still there, no days on site', await has('#scopedRow.on') && await has('#start') && (await p.evaluate(() => document.querySelector('.stat .n').textContent)) === '0');
+
 console.log('=== forward works ===');
 await p.goto(BASE + '#/forward'); await t(600);
 check('month tiles present', await has('.fwstats .big'));
@@ -161,7 +170,7 @@ const y = await p.evaluate(() => window.scrollY);
 await p.evaluate(() => document.querySelector('.fw-ent.unscoped').click()); await t(500);
 check('a line opens in the sheet and the page stays put', await has('.bsheet .sh-facts') && Math.abs((await p.evaluate(() => window.scrollY)) - y) < 60);
 await p.click('.sh-switch .switch'); await t(600);
-check('quick switch saves scoped on the line and its job', db.forward_works.filter(r => r.scoped).length === 2 && log.includes('PATCH forward_works') && db.projects.filter(x => x.scoped).length === 2);
+check('quick switch saves scoped on the line and its job', db.forward_works.filter(r => r.scoped).length === 2 && log.includes('PATCH forward_works') && db.projects.filter(x => x.scoped).length === 3);
 check('the sheet lists the documents', (await p.evaluate(() => document.querySelectorAll('.bsheet .sh-docs .fw-doc').length)) >= 1);
 await p.click('#shScrim'); await t(300);
 await p.evaluate(() => { document.querySelectorAll('.fw-wh[data-week]').forEach(b => { if (b.getAttribute('aria-expanded') === 'false') b.click(); }); }); await t(300);
@@ -173,7 +182,7 @@ check('the job page has the scoped switch, off, for a planned job', await has('#
 await p.click('#scopedRow .switch'); await t(600);
 check('flicking it on the job marks the line too', jobOf(fh).scoped === true && db.forward_works.find(r => r.id === fh.id).scoped === true);
 await p.goto(BASE + '#/jobs'); await t(600);
-check('the board glows only for the unscoped planned jobs', (await p.evaluate(() => document.querySelectorAll('.job-card.unscoped').length)) === 2);
+check('the board glows only for the unscoped planned jobs', (await p.evaluate(() => document.querySelectorAll('.job-card.unscoped').length)) === 1);
 await p.goto(BASE + '#/forward'); await t(500);
 await p.evaluate(() => document.querySelector('.fw-ent').click()); await t(300); await p.click('#shEdit'); await t(400);
 await p.fill('#fwSite', 'Te Irirangi Dr, Botany'); await p.fill('#fwValue', '130000'); await p.click('#fwSave'); await t(800);
