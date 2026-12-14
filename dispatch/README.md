@@ -10,8 +10,11 @@ A job is only ever in one of three states:
 **Planned** = booked in, not started · **On site** = the crew is working it now ·
 **Completed** = finished and signed off
 
-Nobody sets those by hand more than once. Creating a job makes it *planned*; the first
-diary entry makes it *on site*; the supervisor taps **Project completed** and it's done.
+Nobody sets those by hand more than once. Creating a job makes it *planned*; **Start job**
+makes it *on site*; the supervisor taps **Project completed** and it's done. The diary is
+open the whole time: notes, calls and plans written before the crew turns up stay on the
+job and change nothing — only Start job puts it on site, and nothing in the diary touches
+whether it is scoped.
 
 ---
 

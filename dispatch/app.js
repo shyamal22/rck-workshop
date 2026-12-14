@@ -9,7 +9,7 @@
    ===================================================================== */
 'use strict';
 
-const VERSION = '2.19.1';
+const VERSION = '2.19.2';
 
 /* A newer version has downloaded but can't take over until every tab of the
    old one is gone. Rather than leave someone tapping a feature that isn't
@@ -1098,9 +1098,13 @@ function lastEntry(projectId) {
   return list.length ? list[list.length - 1] : null;
 }
 
-/** Days the crew has actually been on site, counted from the diary. */
+/** Days the crew has actually been on site, counted from the diary from
+    the day the job was started. What was written while it was still a
+    plan does not count. */
 function daysOnSite(p) {
-  const n = diaryDays(p.id).length;
+  if (p.status === 'planned') return 0;
+  const from = p.started_at ? p.started_at.slice(0, 10) : null;
+  const n = diaryDays(p.id).filter(d => !from || d >= from).length;
   if (n) return n;
   if (p.status === 'ongoing' && p.started_at) return (daysBetween(p.started_at, new Date().toISOString()) || 0) + 1;
   return 0;
@@ -1259,12 +1263,10 @@ async function addEntry(projectId, data, files) {
     role: S.role,
     created_at: new Date().toISOString()
   };
-  const saved = await Store.insert('diary_entries', row);
-
-  // The first entry on a planned job means the crew is on site.
-  const p = projectId ? jobById(projectId) : null;
-  if (p && p.status === 'planned') await startJob(p);
-  return saved;
+  // A planned job stays planned however much goes in its diary: the notes
+  // and the back-and-forth before the crew turns up belong on the job too.
+  // Only "Start job" puts it on site.
+  return Store.insert('diary_entries', row);
 }
 
 /** Attach a document to a job. */
@@ -2475,7 +2477,7 @@ function renderJob(view) {
 
     <div class="card">
       <div class="stat">
-        <div><span class="n">${days.length}</span><span class="l">Days on site</span></div>
+        <div><span class="n">${daysOnSite(p)}</span><span class="l">Days on site</span></div>
         <div><span class="n">${entries.length}</span><span class="l">Diary entries</span></div>
         <div><span class="n">${docs.length}</span><span class="l">Documents</span></div>
         <div><span class="n" style="color:${issues ? 'var(--red)' : 'inherit'}">${issues}</span><span class="l">Issues</span></div>
@@ -2496,11 +2498,12 @@ function renderJob(view) {
       </table>
     </div>
 
+    <div class="switchrow${p.scoped ? ' on' : ' warn'}" id="scopedRow">
+      <div><b>Scoped</b><span>${p.scoped ? 'Yes' : 'No'}</span></div>
+      ${isOffice() ? `<label class="switch"><input type="checkbox" id="jobScoped" ${p.scoped ? 'checked' : ''}><i></i></label>` : ''}
+    </div>
+
     ${p.status === 'planned' ? `
-      <div class="switchrow${p.scoped ? ' on' : ' warn'}" id="scopedRow">
-        <div><b>Scoped</b><span>${p.scoped ? 'Yes' : 'No'}</span></div>
-        ${isOffice() ? `<label class="switch"><input type="checkbox" id="jobScoped" ${p.scoped ? 'checked' : ''}><i></i></label>` : ''}
-      </div>
       <button class="btn primary wide" id="start">${icon('play')}Start job — crew is on site</button>` : ''}
 
     ${p.status === 'ongoing' ? `
@@ -3110,11 +3113,10 @@ function renderJobEdit(view) {
         <label class="field grow"><span>Last day (planned)</span>
           <input type="date" id="end" value="${esc(p.end_date || '')}"></label>
       </div>
-      ${!editing || p.status === 'planned' ? `
       <div class="switchrow${p.scoped ? ' on' : ' warn'}">
         <div><b>Scoped</b><span>${p.scoped ? 'Yes' : 'No'}</span></div>
         <label class="switch"><input type="checkbox" id="jobScoped" ${p.scoped ? 'checked' : ''}><i></i></label>
-      </div>` : ''}
+      </div>
 
       <label class="field"><span>Crew</span>
         <select id="crew">
