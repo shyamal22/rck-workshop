@@ -108,6 +108,7 @@ check('pressed again goes back', (await cards()).length === 2);
 await p.goto(BASE + '#/job/' + ids[0]); await t(600);
 const jtxt = await p.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
 check('job page without the old blurbs', !['Last entry', 'Profit', 'full job report', 'Archiving takes', 'destroys'].some(x => jtxt.includes(x)));
+check('job page without created, started, one day, add diary, archive', !['Created', 'Started', 'One day', 'Add diary entry', 'Archive'].some(x => jtxt.includes(x)) && await has('#fullReport') && await has('#finish'));
 
 console.log('=== what happened? ===');
 await p.goto(BASE + '#/entry/' + ids[0]); await t(600);
